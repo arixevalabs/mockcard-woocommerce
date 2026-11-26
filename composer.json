@@ -1,0 +1,8 @@
+{
+  "name": "mockcard/woocommerce",
+  "description": "Development dependencies for the MockCard WooCommerce plugin (the plugin itself needs no Composer).",
+  "license": "MIT",
+  "authors": [{ "name": "Arixeva Labs", "email": "hello@arixevalabs.com" }],
+  "require-dev": { "phpunit/phpunit": "^11.5" },
+  "scripts": { "test": "phpunit tests", "build": "bin/build.sh" }
+}
