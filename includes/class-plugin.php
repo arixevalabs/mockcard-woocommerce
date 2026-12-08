@@ -90,6 +90,9 @@ final class Plugin
         }
         $s = self::settings();
         $last = get_option('mockcard_woo_last_run');
+        // Set by save() when the webhook URL was refused; only selects which fixed message to show.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $url_refused = isset($_GET['mockcard_error']) && sanitize_key(wp_unslash($_GET['mockcard_error'])) === 'webhook_url';
         $field = static function (string $key, string $label, string $help, bool $secret = false) use ($s): void {
             printf(
                 '<tr><th><label for="mc_%1$s">%2$s</label></th><td><input class="regular-text" type="%3$s" id="mc_%1$s" name="%1$s" value="%4$s" autocomplete="off"><p class="description">%5$s</p></td></tr>',
@@ -98,6 +101,9 @@ final class Plugin
         };
         echo '<div class="wrap"><h1>' . esc_html__('MockCard Payment Health', 'mockcard-payment-health') . '</h1>';
         echo '<p>' . esc_html__('Checks that your payment gateway plugin really receives webhooks: reachable, correctly signed, no redirects, fast, and safe when the same webhook arrives twice at once. Run it on a staging copy of your store with the gateway in test mode. No orders are created and no payments are made.', 'mockcard-payment-health') . '</p>';
+        if ($url_refused) {
+            echo '<div class="notice notice-error"><p>' . esc_html__('The webhook URL was not saved: it must be a URL on this site. Leave it empty to use your gateway plugin’s own webhook URL.', 'mockcard-payment-health') . '</p></div>';
+        }
         echo '<p><strong>' . esc_html(self::gateway_summary(Gateways::enabled())) . '</strong></p>';
         if (is_array($last)) {
             /* translators: 1: score out of 100, 2: run status (passed, failed or error). */
@@ -123,7 +129,7 @@ final class Plugin
         $field('api_key', __('API key', 'mockcard-payment-health'), __('A CI key from mockcard.io/dashboard.', 'mockcard-payment-health'), true);
         $field('project_id', __('Project ID', 'mockcard-payment-health'), __('prj_… A Stripe project for WooCommerce Stripe, a Razorpay project for Razorpay. Store your gateway’s TEST webhook secret on it so signature checks pass.', 'mockcard-payment-health'));
         $field('probe_secret', __('Probe secret', 'mockcard-payment-health'), __('Lets MockCard monitor production safely: verified probes are acknowledged and skipped.', 'mockcard-payment-health'), true);
-        $field('webhook_url', __('Webhook URL (optional)', 'mockcard-payment-health'), __('Leave empty to use your gateway plugin’s own webhook URL.', 'mockcard-payment-health'));
+        $field('webhook_url', __('Webhook URL (optional)', 'mockcard-payment-health'), __('Leave empty to use your gateway plugin’s own webhook URL. Must be a URL on this site.', 'mockcard-payment-health'));
         echo '</table><p><button class="button">' . esc_html__('Save settings', 'mockcard-payment-health') . '</button></p></form></div>';
     }
 
@@ -155,7 +161,8 @@ final class Plugin
     }
 
     /**
-     * Saves the settings form.
+     * Saves the settings form. A webhook URL that is not on this site (see Api::is_store_url()) is not
+     * saved, and the page says so.
      *
      * @return void Redirects back to the page.
      */
@@ -164,13 +171,21 @@ final class Plugin
         if (!current_user_can('manage_woocommerce') || !check_admin_referer('mockcard_woo_save')) {
             wp_die(esc_html__('You are not allowed to do that.', 'mockcard-payment-health'));
         }
+        $back = admin_url('admin.php?page=mockcard');
         foreach (self::SETTINGS as $key) {
             if (isset($_POST[$key])) {
                 $value = sanitize_text_field(wp_unslash($_POST[$key]));
-                update_option("mockcard_woo_$key", $key === 'webhook_url' ? esc_url_raw($value) : $value, false);
+                if ($key === 'webhook_url' && $value !== '') {
+                    $value = esc_url_raw($value, ['http', 'https']);
+                    if (!Api::is_store_url($value)) {
+                        $back = add_query_arg('mockcard_error', 'webhook_url', $back);
+                        continue;
+                    }
+                }
+                update_option("mockcard_woo_$key", $value, false);
             }
         }
-        wp_safe_redirect(admin_url('admin.php?page=mockcard'));
+        wp_safe_redirect($back);
         exit;
     }
 

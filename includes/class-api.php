@@ -8,6 +8,9 @@
  *  - create a pull run and report its results (MockCard API, https://www.mockcard.io/openapi.yaml);
  *  - deliver the planned events to the store's webhook URL at their offsets, sending deliveries that
  *    are due at the same moment concurrently (that is what makes the duplicate scenario a real race).
+ *    The WordPress HTTP API has no concurrent request, so deliveries use Requests::request_multiple(),
+ *    which WordPress itself bundles. Deliveries only ever go to this site's own host, checked with
+ *    is_store_url() (wp_http_validate_url() plus a same-host check), and redirects are not followed.
  *
  * Author: Arixeva Labs <hello@arixevalabs.com>
  */
@@ -104,14 +107,34 @@ final class Api
     }
 
     /**
+     * Whether a URL may receive test webhooks: an http(s) URL on this site's own host that also passes
+     * WordPress's safe-URL check. Test webhooks are only ever meant for the store itself, so any other
+     * host, including internal or private-network addresses, is refused.
+     *
+     * @param string $url The URL.
+     * @return bool True when deliveries may go to it.
+     */
+    public static function is_store_url(string $url): bool
+    {
+        $home = wp_parse_url(home_url(), PHP_URL_HOST);
+        $host = wp_parse_url($url, PHP_URL_HOST);
+        return is_string($home) && is_string($host) && strtolower($home) === strtolower($host)
+            && wp_http_validate_url($url) !== false;
+    }
+
+    /**
      * Delivers planned events at their offsets, in the same order and timing MockCard planned.
      *
      * @param array  $deliveries Planned deliveries from the API (id, at_ms, headers, body).
-     * @param string $target     The store's gateway webhook URL.
+     * @param string $target     The store's gateway webhook URL (must pass is_store_url()).
      * @return array One result per delivery, in delivery order (delivery_id, status_code, duration_ms, error?).
+     * @throws \RuntimeException When the target is not a URL on this site.
      */
     public static function deliver_all(array $deliveries, string $target): array
     {
+        if (!self::is_store_url($target)) {
+            throw new \RuntimeException(esc_html__('Test webhooks can only be sent to a URL on this site.', 'mockcard-payment-health'));
+        }
         $batches = [];
         foreach ($deliveries as $d) {
             $batches[(int) $d['at_ms']][] = $d;

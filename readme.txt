@@ -59,6 +59,12 @@ Yes. The plugin never reads or writes orders.
 
 Its settings, last result and weekly schedule are removed.
 
+== Screenshots ==
+
+1. A healthy store: WooCommerce Stripe received every test webhook, accepted the signatures, and answered fast, including the same webhook twice at once.
+2. A wrong webhook secret caught: WooCommerce Stripe answered 204 but ignored the webhooks. The check shows its reason and how to fix it.
+3. On a store whose gateway is in live mode, the check doesn't run and says why.
+
 == External services ==
 
 This plugin connects to MockCard (https://www.mockcard.io), a payment webhook testing service run by Arixeva Labs. Nothing is sent until you enter an API key and either click "Run webhook check now" or the weekly check runs.
